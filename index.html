@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luck Board</title>
+<style>
+:root{--bg:#eef6f0;--card:#fff;--ink:#12261c;--mute:#55705f;--line:#c4dccb;--go:#147a46;--gold:#ffc83d;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f2219;--card:#173226;--ink:#e9f7ee;--mute:#9dbdaa;--line:#2c5240;--go:#2fa866;color-scheme:dark}}
+body{margin:0 auto;max-width:760px;padding:20px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+h1{font-size:2.4rem;margin:8px 0}p{color:var(--mute)}
+input,select,button,a.b{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button,a.b{cursor:pointer;text-decoration:none}.go{background:var(--go);border-color:var(--go);color:#fff}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:16px 0}
+form .wide{grid-column:1/-1}
+li{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
+ul{list-style:none;padding:0}
+.luck{font-size:1.6rem;font-weight:800;background:var(--gold);color:#12261c;border-radius:8px;padding:4px 12px;min-width:3.2em;text-align:center}
+.info{flex:1;min-width:150px}small{display:block;color:var(--mute)}
+#msg{min-height:1.4em}
+</style></head><body>
+<h1>Luck Board</h1>
+<p id="mode">Lucky servers shared by players. Join one, or copy it for Discord.</p>
+<form id="add">
+<input class="wide" id="link" required placeholder="Server link with placeId and gameInstanceId" aria-label="Server link">
+<select id="luck" aria-label="Luck"><option>2</option><option>4</option><option selected>8</option><option>16</option></select>
+<input id="mins" type="number" min="1" max="120" required placeholder="Minutes left" aria-label="Minutes left">
+<input id="players" type="number" min="1" max="200" placeholder="Players (optional)" aria-label="Players">
+<button class="go">Share server</button>
+</form>
+<div id="msg" role="status"></div>
+<ul id="list"></ul>
+<script src="config.js"></script>
+<script>
+const $=id=>document.getElementById(id), live=!!(CONFIG.url&&CONFIG.key);
+let rows=[];
+function api(path,opt={}){
+  return fetch(CONFIG.url+'/rest/v1/'+path,{...opt,headers:{apikey:CONFIG.key,'Content-Type':'application/json'}})
+    .then(r=>{if(!r.ok)throw new Error(r.status);return r});
+}
+async function load(){
+  if(live){
+    try{rows=await (await api('servers?select=*&order=luck.desc,expires_at.desc')).json()}
+    catch(e){$('msg').textContent='Could not load servers. Check config.js and setup.sql.'}
+  }
+  draw();
+}
+const join=s=>`https://www.roblox.com/games/start?placeId=${s.place_id}&gameInstanceId=${s.job_id}`;
+function draw(){
+  const now=Date.now(), list=$('list');
+  const open=rows.filter(s=>Date.parse(s.expires_at)>now).sort((a,b)=>b.luck-a.luck);
+  list.textContent=open.length?'':'No lucky servers right now. Found one? Share it.';
+  for(const s of open){
+    const li=document.createElement('li'), sec=Math.floor((Date.parse(s.expires_at)-now)/1000);
+    li.innerHTML='<span class="luck"></span><span class="info"><b></b><small></small></span><a class="b go" target="_blank" rel="noopener">Join</a><button>Copy for Discord</button>';
+    li.querySelector('.luck').textContent=s.luck+'X';
+    li.querySelector('b').textContent=`${Math.floor(sec/60)}m ${sec%60}s left`;
+    li.querySelector('small').textContent=(s.players?s.players+' players, ':'')+'game '+s.place_id;
+    li.querySelector('a').href=join(s);
+    li.querySelector('button').onclick=async()=>{
+      const text=`${s.luck}X Server Luck: ${join(s)}, ends <t:${Math.floor(Date.parse(s.expires_at)/1000)}:R>`;
+      try{await navigator.clipboard.writeText(text);$('msg').textContent='Copied. Paste it into Discord.'}
+      catch(e){prompt('Copy this:',text)}
+    };
+    list.append(li);
+  }
+}
+$('add').onsubmit=async e=>{
+  e.preventDefault();
+  const v=$('link').value, place=v.match(/placeId=(\d+)/i), job=v.match(/gameInstanceId=([0-9a-f-]{36})/i);
+  if(!place||!job){$('msg').textContent='That link needs both placeId and gameInstanceId.';return}
+  const row={place_id:+place[1],job_id:job[1].toLowerCase(),luck:+$('luck').value,
+    players:+$('players').value||null,expires_at:new Date(Date.now()+$('mins').value*60000).toISOString()};
+  try{
+    if(live){await api('servers',{method:'POST',body:JSON.stringify(row)})}else{rows.push(row)}
+    e.target.reset();$('msg').textContent='Server shared.';await load();
+  }catch(err){$('msg').textContent=err.message==='409'?'That server is already listed.':'Could not share it. Try again.'}
+};
+if(!live)$('mode').textContent='Preview mode: shared servers stay on this page only. Add your database in config.js.';
+load();setInterval(draw,1000);setInterval(load,15000);
+</script></body></html>
