@@ -17,14 +17,7 @@ ul{list-style:none;padding:0}
 #msg{min-height:1.4em}
 </style></head><body>
 <h1>Luck Board</h1>
-<p id="mode">Lucky servers shared by players. Join one, or copy it for Discord.</p>
-<form id="add">
-<input class="wide" id="link" required placeholder="Server link with placeId and gameInstanceId" aria-label="Server link">
-<select id="luck" aria-label="Luck"><option>2</option><option>4</option><option selected>8</option><option>16</option></select>
-<input id="mins" type="number" min="1" max="120" required placeholder="Minutes left" aria-label="Minutes left">
-<input id="players" type="number" min="1" max="200" placeholder="Players (optional)" aria-label="Players">
-<button class="go">Share server</button>
-</form>
+<p id="mode">Lucky servers found by players appear here automatically. Join one, or copy it for Discord.</p>
 <div id="msg" role="status"></div>
 <ul id="list"></ul>
 <script src="config.js"></script>
@@ -46,7 +39,7 @@ const join=s=>`https://www.roblox.com/games/start?placeId=${s.place_id}&gameInst
 function draw(){
   const now=Date.now(), list=$('list');
   const open=rows.filter(s=>Date.parse(s.expires_at)>now).sort((a,b)=>b.luck-a.luck);
-  list.textContent=open.length?'':'No lucky servers right now. Found one? Share it.';
+  list.textContent=open.length?'':'No lucky servers right now. New finds show up on their own.';
   for(const s of open){
     const li=document.createElement('li'), sec=Math.floor((Date.parse(s.expires_at)-now)/1000);
     li.innerHTML='<span class="luck"></span><span class="info"><b></b><small></small></span><a class="b go" target="_blank" rel="noopener">Join</a><button>Copy for Discord</button>';
@@ -62,17 +55,6 @@ function draw(){
     list.append(li);
   }
 }
-$('add').onsubmit=async e=>{
-  e.preventDefault();
-  const v=$('link').value, place=v.match(/placeId=(\d+)/i), job=v.match(/gameInstanceId=([0-9a-f-]{36})/i);
-  if(!place||!job){$('msg').textContent='That link needs both placeId and gameInstanceId.';return}
-  const row={place_id:+place[1],job_id:job[1].toLowerCase(),luck:+$('luck').value,
-    players:+$('players').value||null,expires_at:new Date(Date.now()+$('mins').value*60000).toISOString()};
-  try{
-    if(live){await api('servers',{method:'POST',body:JSON.stringify(row)})}else{rows.push(row)}
-    e.target.reset();$('msg').textContent='Server shared.';await load();
-  }catch(err){$('msg').textContent=err.message==='409'?'That server is already listed.':'Could not share it. Try again.'}
-};
-if(!live)$('mode').textContent='Preview mode: shared servers stay on this page only. Add your database in config.js.';
+if(!live)$('mode').textContent='Database not connected. Add it in config.js.';
 load();setInterval(draw,1000);setInterval(load,15000);
 </script></body></html>
