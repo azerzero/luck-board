@@ -2,59 +2,69 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Luck Board</title>
 <style>
-:root{--bg:#eef6f0;--card:#fff;--ink:#12261c;--mute:#55705f;--line:#c4dccb;--go:#147a46;--gold:#ffc83d;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#0f2219;--card:#173226;--ink:#e9f7ee;--mute:#9dbdaa;--line:#2c5240;--go:#2fa866;color-scheme:dark}}
-body{margin:0 auto;max-width:760px;padding:20px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
-h1{font-size:2.4rem;margin:8px 0}p{color:var(--mute)}
-input,select,button,a.b{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
-button,a.b{cursor:pointer;text-decoration:none}.go{background:var(--go);border-color:var(--go);color:#fff}
-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:16px 0}
-form .wide{grid-column:1/-1}
-li{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 0;border-bottom:1px solid var(--line)}
-ul{list-style:none;padding:0}
-.luck{font-size:1.6rem;font-weight:800;background:var(--gold);color:#12261c;border-radius:8px;padding:4px 12px;min-width:3.2em;text-align:center}
-.info{flex:1;min-width:150px}small{display:block;color:var(--mute)}
-#msg{min-height:1.4em}
+:root{--bg:#10141f;--card:#1b2133;--ink:#eef1fb;--mute:#929bb8;--gold:#ffc23d;--go:#3ecf7a;color-scheme:dark}
+body{margin:0 auto;max-width:880px;padding:20px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+h1{margin:6px 0;font-size:2.4rem}h1 span{color:var(--gold)}h2{font-size:1.15rem;margin:28px 0 10px}
+p,small{color:var(--mute)}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
+.stat,.row{background:var(--card);border-radius:12px;padding:14px}
+.stat b{display:block;font-size:1.8rem}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:8px}
+.luck{font-size:1.5rem;font-weight:800;color:var(--gold);min-width:3.6em}
+.info{flex:1;min-width:150px}small{display:block}
+button,a.b{font:inherit;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;text-decoration:none;background:#2c3552;color:var(--ink)}
+a.b{background:var(--go);color:#06210f;font-weight:700}
 </style></head><body>
-<h1>Luck Board</h1>
-<p id="mode">Lucky servers found by players appear here automatically. Join one, or copy it for Discord.</p>
-<div id="msg" role="status"></div>
-<ul id="list"></ul>
+<h1>Luck <span>Board</span></h1>
+<p id="msg" role="status">Lucky Height RNG servers, added automatically as players find them.</p>
+<div id="stats"></div>
+<h2>Live servers</h2><div id="live"></div>
+<h2>Top hoppers</h2><div id="top"></div>
+<h2>Find history</h2><div id="past"></div>
 <script src="config.js"></script>
 <script>
-const $=id=>document.getElementById(id), live=!!(CONFIG.url&&CONFIG.key);
+const $=id=>document.getElementById(id), OK=[2,4,8,16,32,64,128,256,512];
 let rows=[];
-function api(path,opt={}){
-  return fetch(CONFIG.url+'/rest/v1/'+path,{...opt,headers:{apikey:CONFIG.key,'Content-Type':'application/json'}})
-    .then(r=>{if(!r.ok)throw new Error(r.status);return r});
+const api=(path,opt={})=>fetch(CONFIG.url+'/rest/v1/'+path,{...opt,headers:{apikey:CONFIG.key,'Content-Type':'application/json'}})
+  .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()});
+function row(big,title,sub){
+  const d=document.createElement('div');d.className='row';
+  d.innerHTML='<span class="luck"></span><span class="info"><b></b><small></small></span>';
+  d.querySelector('.luck').textContent=big;d.querySelector('b').textContent=title;d.querySelector('small').textContent=sub;
+  return d;
+}
+function fill(id,items,empty){$(id).replaceChildren(...items);if(!items.length)$(id).textContent=empty}
+const cap=s=>s.players?s.players+(s.max_players?'/'+s.max_players:'')+' players':'';
+function draw(){
+  const now=Date.now();
+  fill('live',rows.filter(s=>OK.includes(s.luck)&&Date.parse(s.expires_at)>now).map(s=>{
+    const sec=Math.floor((Date.parse(s.expires_at)-now)/1000);
+    const link=`https://www.roblox.com/games/start?placeId=${s.place_id}&gameInstanceId=${s.job_id}`;
+    const d=row(s.luck+'X',`${Math.floor(sec/60)}m ${sec%60}s left`,[cap(s),s.finder&&'found by '+s.finder].filter(Boolean).join(' · '));
+    const a=Object.assign(document.createElement('a'),{className:'b',textContent:'Join',href:link});
+    const b=Object.assign(document.createElement('button'),{textContent:'Copy for Discord'});
+    b.onclick=async()=>{
+      const text=[`${s.luck}X Server Luck: ${link}`,`ends <t:${Math.floor(Date.parse(s.expires_at)/1000)}:R>`,cap(s)].filter(Boolean).join(', ');
+      try{await navigator.clipboard.writeText(text);$('msg').textContent='Copied. Paste it into Discord.'}catch(e){prompt('Copy this:',text)}
+    };
+    d.append(a,b);return d;
+  }),'No lucky servers right now.');
 }
 async function load(){
-  if(live){
-    try{rows=await (await api('servers?select=*&order=luck.desc,expires_at.desc')).json()}
-    catch(e){$('msg').textContent='Could not load servers. Check config.js and setup.sql.'}
-  }
-  draw();
+  try{
+    const [live,past,top,t]=await Promise.all([
+      api('servers?select=*&order=luck.desc,expires_at.desc'),
+      api('finds?select=*&order=found_at.desc&limit=30'),
+      api('rpc/top_players',{method:'POST',body:'{}'}),
+      api('rpc/totals',{method:'POST',body:'{}'})]);
+    rows=live;draw();
+    const s=t[0];
+    $('stats').replaceChildren(...[['Players hopping',s.players],['Total hops',s.hops],['Players who found one',s.finders],['Lucky servers found',s.finds],['Best luck',s.best?s.best+'X':'-']].map(([k,v])=>{
+      const d=document.createElement('div');d.className='stat';d.innerHTML='<b></b><small></small>';
+      d.querySelector('b').textContent=v;d.querySelector('small').textContent=k;return d}));
+    fill('top',top.map((p,i)=>row('#'+(i+1),p.name,`${p.hops} hops · ${p.finds} lucky finds · best ${p.best?p.best+'X':'-'}`)),'No players yet.');
+    fill('past',past.map(f=>row(f.luck+'X',f.finder||'Unknown player',[new Date(f.found_at).toLocaleString(),cap(f)].filter(Boolean).join(' · '))),'No finds yet.');
+  }catch(e){$('msg').textContent='Could not load data. Try refreshing.'}
 }
-const join=s=>`https://www.roblox.com/games/start?placeId=${s.place_id}&gameInstanceId=${s.job_id}`;
-function draw(){
-  const now=Date.now(), list=$('list');
-  const open=rows.filter(s=>Date.parse(s.expires_at)>now).sort((a,b)=>b.luck-a.luck);
-  list.textContent=open.length?'':'No lucky servers right now. New finds show up on their own.';
-  for(const s of open){
-    const li=document.createElement('li'), sec=Math.floor((Date.parse(s.expires_at)-now)/1000);
-    li.innerHTML='<span class="luck"></span><span class="info"><b></b><small></small></span><a class="b go" target="_blank" rel="noopener">Join</a><button>Copy for Discord</button>';
-    li.querySelector('.luck').textContent=s.luck+'X';
-    li.querySelector('b').textContent=`${Math.floor(sec/60)}m ${sec%60}s left`;
-    li.querySelector('small').textContent=(s.players?s.players+' players, ':'')+'game '+s.place_id;
-    li.querySelector('a').href=join(s);
-    li.querySelector('button').onclick=async()=>{
-      const text=`${s.luck}X Server Luck: ${join(s)}, ends <t:${Math.floor(Date.parse(s.expires_at)/1000)}:R>`;
-      try{await navigator.clipboard.writeText(text);$('msg').textContent='Copied. Paste it into Discord.'}
-      catch(e){prompt('Copy this:',text)}
-    };
-    list.append(li);
-  }
-}
-if(!live)$('mode').textContent='Database not connected. Add it in config.js.';
 load();setInterval(draw,1000);setInterval(load,15000);
 </script></body></html>
